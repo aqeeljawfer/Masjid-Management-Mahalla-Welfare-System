@@ -14,9 +14,15 @@ def env_list(key: str, default: str = "") -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "mmws-dev-insecure-secret-key-change-in-production-0123456789")
-DEBUG = env_bool("DJANGO_DEBUG", True)
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "mmws-dev-insecure-secret-key-change-in-production-0123456789",
+)
+DEBUG = env_bool("DJANGO_DEBUG", False)
+ALLOWED_HOSTS = env_list(
+    "DJANGO_ALLOWED_HOSTS",
+    "localhost,127.0.0.1,testserver,masjid-management-mahalla-welfare-system-1qx6es28m.vercel.app,.vercel.app",
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -72,25 +78,50 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# SQLite WAL database path
-SQLITE_DB_PATH = Path(os.environ.get("SQLITE_DB_PATH", str(BASE_DIR / "data" / "mmws.sqlite3")))
-SQLITE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+# Database: prefer DATABASE_URL (Postgres on Vercel/prod), fallback to SQLite locally
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL:
+    try:
+        import dj_database_url
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": str(SQLITE_DB_PATH),
-        "OPTIONS": {
-            "timeout": 20,
-        },
+        DATABASES = {
+            "default": dj_database_url.config(
+                default=DATABASE_URL,
+                conn_max_age=600,
+                ssl_require=not DEBUG,
+            )
+        }
+    except ImportError:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": "/tmp/mmws.sqlite3",
+            }
+        }
+else:
+    SQLITE_DB_PATH = Path(
+        os.environ.get("SQLITE_DB_PATH", str(BASE_DIR / "data" / "mmws.sqlite3"))
+    )
+    if not os.environ.get("VERCEL"):
+        SQLITE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(SQLITE_DB_PATH),
+            "OPTIONS": {
+                "timeout": 20,
+            },
+        }
     }
-}
 
 AUTH_USER_MODEL = "accounts.User"
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 8},
+    },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -103,7 +134,7 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = Path("/tmp/media") if os.environ.get("VERCEL") else (BASE_DIR / "media")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -137,10 +168,15 @@ CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
 )
+CORS_ALLOWED_ORIGIN_REGEXES = env_list(
+    "CORS_ALLOWED_ORIGIN_REGEXES",
+    r"^https://.*\.vercel\.app$",
+)
 CORS_ALLOW_CREDENTIALS = True
+
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173",
+    "http://localhost:5173,http://127.0.0.1:5173,https://*.vercel.app",
 )
 
 # Mosque Metadata
@@ -155,7 +191,12 @@ SANDHA_STANDARD_FEE_LKR = os.environ.get("SANDHA_STANDARD_FEE_LKR", "1000.00")
 SANDHA_ARREARS_THRESHOLD_MONTHS = int(os.environ.get("SANDHA_ARREARS_THRESHOLD_MONTHS", "3"))
 
 # Backup configuration
-BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", str(BASE_DIR / "backups")))
+BACKUP_DIR = Path(
+    os.environ.get(
+        "BACKUP_DIR",
+        "/tmp/backups" if os.environ.get("VERCEL") else str(BASE_DIR / "backups"),
+    )
+)
 BACKUP_RETENTION_DAYS = int(os.environ.get("BACKUP_RETENTION_DAYS", "30"))
 BACKUP_OFFSITE_HOOK = os.environ.get("BACKUP_OFFSITE_HOOK", "")
 
